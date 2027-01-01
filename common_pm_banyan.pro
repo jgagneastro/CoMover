@@ -25,8 +25,8 @@ Pro common_pm_banyan, input_data, SIZE_XYZ_MODEL=size_xyz_model, SIZE_UVW_MODEL=
   ;COMPANION_PMDEC: proper motion in declination of the potential companion (units of milli arc seconds per year)
   ;COMPANION_EPMRA: measurement error of the proper motion in right ascension of the potential companion (units of milli arc seconds per year)
   ;COMPANION_EPMDEC: measurement error of the proper motion in declination of the potential companion (units of milli arc seconds per year)
-  ;COMPANION_RV: heliocentric radial velocity of the potential companion (units of km/s; facultative keyword)
-  ;COMPANION_ERV: measurement error of the heliocentric radial velocity of the potential companion (units of km/s; facultative keyword) 
+  ;COMPANION_RV: optional heliocentric radial velocity of the companion (km/s, including zero)
+  ;COMPANION_ERV: positive 1-sigma uncertainty (km/s). Omit both tags or use NaNs if unknown.
   ;COMPANION_PLX: trigonometric parallax of the potential companion (units of milli arcseconds; facultative keyword)
   ;COMPANION_EPLX: measurement error of the trigonometric parallax of the potential companion (units of milli arcseconds; facultative keyword)
   
@@ -108,6 +108,17 @@ Pro common_pm_banyan, input_data, SIZE_XYZ_MODEL=size_xyz_model, SIZE_UVW_MODEL=
     message, ' This code currently requires a parallax measurement for the host star'
   if ~finite(input_data.COMPANION_PLX) then $
     message, ' If you do not use even a photometric estimate for the companion parallax, expect very small co-mover probabilities because there are a lot of background stars that may have motions consistent with the host star when you completely ignore photometry', /continue
+
+  ;Keep RV optional for input structures without the companion velocity tags.
+  companion_rv = !values.d_nan
+  companion_erv = !values.d_nan
+  tags = tag_names(input_data)
+  if total(tags eq 'COMPANION_RV') gt 0 then companion_rv = input_data.COMPANION_RV
+  if total(tags eq 'COMPANION_ERV') gt 0 then companion_erv = input_data.COMPANION_ERV
+  if finite(companion_rv) ne finite(companion_erv) then $
+    message, ' Supply COMPANION_RV and COMPANION_ERV together, or leave both unknown.'
+  if finite(companion_erv) and (companion_erv le 0) then $
+    message, ' COMPANION_ERV must be positive.'
 
   ;Assume 1 Msun if mass was not given (which is better than no assumption at all)
   if ~keyword_set(mass_host) then begin
@@ -225,15 +236,25 @@ Pro common_pm_banyan, input_data, SIZE_XYZ_MODEL=size_xyz_model, SIZE_UVW_MODEL=
   epmdec_noise = replicate(pm_min_error,nMonte_pm)
   plx_noise = replicate(input_data.COMPANION_PLX, nMonte_pm)
   eplx_noise = replicate(input_data.COMPANION_EPLX, nMonte_pm)
-  out_mc_lnp = banyan_sigma(CUSTOM_MODELS=par,ra=ra_noise,dec=dec_noise,pmra=pmra_noise,epmra=epmra_noise,pmdec=pmdec_noise,epmdec=epmdec_noise,plx=plx_noise,eplx=eplx_noise,/unit_priors,ln_priors=ln_priors,/lnp_only,/no_normalization)
-  
+  ;BANYAN integrates RV uncertainty, so hold the measurement fixed across PM draws.
+  rv_mes = replicate(companion_rv, nMonte_pm)
+  erv_mes = replicate(companion_erv, nMonte_pm)
+  out_mc_lnp = banyan_sigma(CUSTOM_MODELS=par, ra=ra_noise, dec=dec_noise, $
+    pmra=pmra_noise, epmra=epmra_noise, pmdec=pmdec_noise, epmdec=epmdec_noise, $
+    plx=plx_noise, eplx=eplx_noise, rv=rv_mes, erv=erv_mes, $
+    /unit_priors, ln_priors=ln_priors, /lnp_only, /no_normalization)
+
   ;Marginalize first and then normalize
   out_mc_marginalized = alog_sum_2d_fixed(out_mc_lnp,dim=1)
   out_mc_norm = out_mc_marginalized - alog_sum(out_mc_marginalized)
   out_p = exp(out_mc_norm)
-  out_mc = banyan_sigma(CUSTOM_MODELS=par,ra=ra_noise,dec=dec_noise,pmra=pmra_noise,epmra=epmra_noise,pmdec=pmdec_noise,epmdec=epmdec_noise,plx=plx_noise,eplx=eplx_noise,/unit_priors,ln_priors=ln_priors)
-  
-  out = banyan_sigma(CUSTOM_MODELS=par,ra=ra_noise[0],dec=dec_noise[0],pmra=pmra_noise[0],epmra=epmra_noise[0],pmdec=pmdec_noise[0],epmdec=epmdec_noise[0],plx=plx_noise[0],eplx=eplx_noise[0],/unit_priors,ln_priors=ln_priors)
+  out_mc = banyan_sigma(CUSTOM_MODELS=par, ra=ra_noise, dec=dec_noise, $
+    pmra=pmra_noise, epmra=epmra_noise, pmdec=pmdec_noise, epmdec=epmdec_noise, $
+    plx=plx_noise, eplx=eplx_noise, rv=rv_mes, erv=erv_mes, $
+    /unit_priors, ln_priors=ln_priors)
+
+  ;Reuse one draw as the output template instead of repeating the calculation.
+  out = out_mc[0]
   nan_str, out
   weights = 1d0
   out.YA_PROB = out_p[0L]

@@ -28,13 +28,15 @@
 
   common_pm_banyan, input_data, out
   help, out
-  
-  ;Those should be the outputs
-;  IDL> common_pm_banyan, input_data, out, MASS_HOST=0.27d0
-;  IDL> help, out
-;  FIELD P = 0.0%
-;  Comoving probability = 100.0%
-;  LN_P comover = 0.00
-;  LN_P field = -10.70
-;  XYZ Separation = 0.3 pc
-;  UVW Separation = 7.4 km/s
+
+  ;Approximate results for this example (Monte Carlo draws vary)
+  ;  Comoving probability = 100.0%
+  ;  LN_P field near -9.91
+  ;  XYZ Separation = 1.0 pc
+  ;  UVW Separation = 3.0 km/s
+
+  ;Optional example of a discrepant companion RV measurement (in km/s).
+  ;Uncomment to see the field hypothesis favored and UVW separation near 30.4 km/s.
+  ;input_data.COMPANION_RV = 20d0
+  ;input_data.COMPANION_ERV = 0.2d0
+  ;common_pm_banyan, input_data, out
